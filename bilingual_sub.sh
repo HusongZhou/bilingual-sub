@@ -71,7 +71,10 @@ LOG=$(mktemp)
 trap 'rm -f "$LOG"' EXIT
 
 echo "== Downloading video, thumbnail + English subtitles into $OUT_DIR =="
-yt-dlp --encoding utf-8 -f "bv*+ba/best" --merge-output-format mp4 \
+# -S res,tbr: highest resolution, then highest bitrate. yt-dlp's default ranks AV1
+# above VP9, which on YouTube means ~1/3 the bitrate at the same resolution.
+# -N 4 fetches HLS fragments in parallel (the top-bitrate stream is often HLS).
+yt-dlp --encoding utf-8 -f "bv*+ba/best" -S "res,tbr" -N 4 --merge-output-format mp4 \
   --write-subs --write-auto-subs --sub-langs "en,en-orig,en-US,en-GB" \
   --sub-format srt --convert-subs srt \
   --write-thumbnail --convert-thumbnails jpg \

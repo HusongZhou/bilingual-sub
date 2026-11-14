@@ -98,11 +98,20 @@ cp .env.example .env
 python translate_srt.py input.en.srt --engine deepseek
 ```
 
+### 剪掉片段（不重新编码）
+
+```bash
+python cut.py "<标题>_bilingual.mp4" --remove "0:20-1:00, 10:00-12:30"
+```
+
+生成 `_cut.mp4`，画质和码率与原视频一致，几秒钟完成；同目录的双语字幕会平移成 `.en.bilingual.cut.srt`。不重编码时切点只能落在关键帧上，所以每段删除后会多删 1–5 秒，实际保留的时间段会打印出来。比剪映导出省空间得多（剪映会用很高的码率重新编码整个视频）。
+
 ## 注意
 
 - 视频需要有英文字幕（人工或自动生成都可以）
 - 同一个视频重跑时（比如先生成软字幕版、再加 `--burn`），已有的 `.bilingual.srt` 会直接复用，不会重复翻译；想重新翻译就先删掉它
-- YouTube 高清视频常是 AV1 编码，Windows 自带播放器可能需要装 AV1 扩展；VLC、PotPlayer 可直接播放
+- 下载时先挑最高分辨率，再挑最高码率（`-S res,tbr`），通常拿到的是 VP9，码率约为 yt-dlp 默认选的 AV1 的 3 倍，文件也大约大 3 倍
+- 视频可能是 VP9 或 AV1 编码，Windows 自带播放器可能需要装对应扩展；VLC、PotPlayer 可直接播放
 - 请仅用于个人学习，遵守 YouTube 服务条款和视频版权
 
 ## License

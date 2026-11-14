@@ -93,11 +93,20 @@ Output goes to a folder named after the video title, two levels above the script
 python translate_srt.py input.en.srt --engine deepseek
 ```
 
+### Cut out segments (no re-encoding)
+
+```bash
+python cut.py "<title>_bilingual.mp4" --remove "0:20-1:00, 10:00-12:30"
+```
+
+Writes `_cut.mp4` at the original quality and bitrate in a few seconds, and shifts the bilingual subtitles next to it into `.en.bilingual.cut.srt`. Without re-encoding, a cut can only start on a keyframe, so each removed range takes 1–5 extra seconds with it; the kept ranges are printed.
+
 ## Notes
 
 - The video needs English subtitles (manual or auto-generated)
 - Re-running on the same video (e.g. soft version first, then `--burn`) reuses the existing `.bilingual.srt` instead of translating again; delete it to re-translate
-- HD YouTube videos are often AV1-encoded; the built-in Windows player may need the AV1 extension, while VLC and PotPlayer play them directly
+- Downloads pick the highest resolution, then the highest bitrate (`-S res,tbr`). That's usually VP9 at about 3× the bitrate (and file size) of the AV1 stream yt-dlp picks by default
+- Videos may be VP9 or AV1; the built-in Windows player may need the matching extension, while VLC and PotPlayer play them directly
 - For personal study only. Respect YouTube's Terms of Service and the video's copyright
 
 ## License
