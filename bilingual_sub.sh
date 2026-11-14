@@ -6,13 +6,16 @@
 # two levels above this script (tools/bilingual-sub -> E:\Asset Library\youtube).
 #
 # Usage:
-#   ./bilingual_sub.sh <youtube_url> [--engine ENGINE] [--api-key KEY] [--model M] [--base-url URL] [--context "..."] [--out-dir DIR] [--burn] [--post]
+#   ./bilingual_sub.sh <youtube_url> [--engine ENGINE] [--api-key KEY] [--model M] [--base-url URL] [--context "..."] [--out-dir DIR] [--reseg auto|on|off] [--burn] [--post]
 #
 # --engine: google (default, no key) | deepl | microsoft | yandex | claude | deepseek | openai
 # API keys: put them in .env next to this script (copy .env.example), or pass --api-key.
 # See translate_srt.py for details.
 # --burn permanently renders the subtitles into the video frame instead of
 #   attaching them as a selectable soft-subtitle track.
+# --reseg: how YouTube auto-captions are tidied before translation (see autocaps.py).
+#   auto (default) regroups punctuated rolling captions into sentence cues; human
+#   subtitles are never regrouped unless you pass --reseg on.
 # --post hands the finished folder to the bilibili-post skill: it only generates
 #   bili/brief.md (metadata + hook material), the writing itself is done by the agent.
 set -e
@@ -30,6 +33,7 @@ CONTEXT=""
 OUT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BURN=0
 POST=0
+RESEG=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -40,6 +44,7 @@ while [[ $# -gt 0 ]]; do
     --base-url) BASE_URL="$2"; shift 2 ;;
     --context) CONTEXT="$2"; shift 2 ;;
     --out-dir) OUT_DIR="$2"; shift 2 ;;
+    --reseg) RESEG="$2"; shift 2 ;;
     --burn) BURN=1; shift ;;
     --post) POST=1; shift ;;
     *) echo "Unknown option: $1"; exit 1 ;;
@@ -47,7 +52,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$URL" ]]; then
-  echo "Usage: $0 <youtube_url> [--engine ENGINE] [--api-key KEY] [--model M] [--context \"...\"] [--out-dir DIR] [--burn] [--post]"
+  echo "Usage: $0 <youtube_url> [--engine ENGINE] [--api-key KEY] [--model M] [--context \"...\"] [--out-dir DIR] [--reseg auto|on|off] [--burn] [--post]"
   exit 1
 fi
 
@@ -88,9 +93,12 @@ VIDEO=$(grep -E '\.(mp4|mkv|webm)$' "$LOG" | tail -1)
 VIDEO_DIR=$(dirname "$VIDEO")
 BASENAME="${VIDEO%.*}"
 EN_SRT=""
-for LANG_CODE in en en-orig en-US en-GB; do
-  [[ -f "${BASENAME}.${LANG_CODE}.srt" ]] && { EN_SRT="${BASENAME}.${LANG_CODE}.srt"; break; }
-done
+SUB_KIND=""
+# Human subs first, else the original-language ASR (en-orig), never YouTube's auto-translated "en".
+if [[ -n "$VIDEO" ]]; then
+  IFS=$'\t' read -r EN_SRT SUB_KIND < <(python "$SCRIPT_DIR/autocaps.py" --pick "$BASENAME" | tr -d '\r') || true
+  [[ -n "$EN_SRT" ]] && command -v cygpath >/dev/null && EN_SRT=$(cygpath -u "$EN_SRT")
+fi
 
 if [[ -z "$VIDEO" || -z "$EN_SRT" ]]; then
   echo "Could not locate the downloaded video or its English subtitle file."
@@ -101,7 +109,7 @@ fi
 
 echo "Folder: $VIDEO_DIR"
 echo "Video:  $(basename "$VIDEO")"
-echo "Subs:   $(basename "$EN_SRT")"
+echo "Subs:   $(basename "$EN_SRT") ($SUB_KIND)"
 
 echo "== Translating to bilingual subtitles (engine: $ENGINE) =="
 TRANSLATE_ARGS=(--engine "$ENGINE")
@@ -110,12 +118,18 @@ TRANSLATE_ARGS=(--engine "$ENGINE")
 [[ -n "$MODEL" ]] && TRANSLATE_ARGS+=(--model "$MODEL")
 [[ -n "$BASE_URL" ]] && TRANSLATE_ARGS+=(--base-url "$BASE_URL")
 [[ -n "$CONTEXT" ]] && TRANSLATE_ARGS+=(--context "$CONTEXT")
+if [[ -z "$RESEG" ]]; then
+  [[ "$SUB_KIND" == "manual" ]] && RESEG=off || RESEG=auto
+fi
+TRANSLATE_ARGS+=(--reseg "$RESEG")
 
-BILINGUAL_SRT="${EN_SRT%.srt}.bilingual.srt"
+# Always the same name whichever track was used; older runs may have left <title>.en-orig.bilingual.srt.
+BILINGUAL_SRT="${BASENAME}.en.bilingual.srt"
+[[ ! -f "$BILINGUAL_SRT" && -f "${BASENAME}.en-orig.bilingual.srt" ]] && BILINGUAL_SRT="${BASENAME}.en-orig.bilingual.srt"
 if [[ -f "$BILINGUAL_SRT" ]]; then
   echo "Reusing existing $(basename "$BILINGUAL_SRT") (delete it to re-translate)"
 else
-  python "$SCRIPT_DIR/translate_srt.py" "$EN_SRT" "${TRANSLATE_ARGS[@]}"
+  python "$SCRIPT_DIR/translate_srt.py" "$EN_SRT" -o "$BILINGUAL_SRT" "${TRANSLATE_ARGS[@]}"
 fi
 
 if [[ "$BURN" -eq 1 ]]; then

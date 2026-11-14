@@ -1,7 +1,15 @@
 """Translate an English .srt into a stacked English/Chinese bilingual .srt.
 
 Usage:
-    python translate_srt.py input.srt [-o output.srt] [--engine ENGINE] [options]
+    python translate_srt.py input.srt [-o output.srt] [--engine ENGINE] [--reseg MODE] [options]
+
+YouTube auto-captions are tidied first (see autocaps.py), --reseg MODE:
+    auto        default. Rolling captions with punctuation are regrouped into
+                sentence cues (also written to <input>.reseg.srt); rolling captions
+                without punctuation only get their overlaps trimmed; clean tracks
+                are left as they are
+    on          always regroup into sentence cues
+    off         only trim overlaps
 
 API keys come from --api-key, else the environment, else a .env file next to this
 script (see .env.example).
@@ -27,6 +35,8 @@ import os
 import re
 import sys
 import pysrt
+
+import autocaps
 
 KEY_VARS = {
     "claude": "ANTHROPIC_API_KEY",
@@ -170,6 +180,7 @@ def main():
     parser.add_argument("--base-url")
     parser.add_argument("--context")
     parser.add_argument("--batch-size", type=int, default=40)
+    parser.add_argument("--reseg", choices=["auto", "on", "off"], default="auto")
     args = parser.parse_args()
 
     load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
@@ -200,7 +211,18 @@ def main():
         translate = machine_translator(args.engine, key, region)
 
     out_path = args.output or args.input[: -len(".srt")] + ".bilingual.srt"
-    subs = pysrt.open(args.input, encoding="utf-8")
+    src = autocaps.read_srt(args.input)
+    cues, kind, resegmented, msg = autocaps.process(src, args.reseg)
+    print(msg)
+    if resegmented:
+        for problem in autocaps.check(cues, source=src if resegmented else None):
+            print(f"  warning: {problem}")
+    if resegmented:
+        reseg_path = args.input[: -len(".srt")] + ".reseg.srt"
+        with open(reseg_path, "w", encoding="utf-8") as f:
+            f.write(autocaps.format_srt(cues))
+        print(f"Wrote {reseg_path}")
+    subs = pysrt.from_string(autocaps.format_srt(cues))
     en_lines = [sub.text.replace("\n", " ") for sub in subs]
     zh_lines = translate(en_lines)
 

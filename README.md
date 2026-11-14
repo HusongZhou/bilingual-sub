@@ -18,7 +18,7 @@ i worked my ass off
 - **一条命令跑完**：下载视频和封面 → 翻译 → 嵌入字幕
 - **可选大模型翻译**：DeepSeek、Claude，或任何兼容 OpenAI 接口的模型（通义、Kimi、本地 Ollama 等）。每 40 句一批翻译，模型能看到上下文，口语、俚语、梗翻得更自然；可用 `--context` 告诉模型视频在讲什么
 - **也支持机器翻译**：Google（免 key）、DeepL、微软、Yandex
-- **处理自动字幕**：YouTube 自动生成的字幕时间轴互相重叠，双语后会叠出四行，脚本会自动裁开；漏翻的行会自动补翻
+- **处理自动字幕**：优先用原声识别轨 `en-orig`（不用 YouTube 机翻的 `en`）；自动字幕是滚动式的，时间互相重叠、句子被切碎，有标点的会按句子重新分组后再翻译，无标点的老字幕只裁开重叠；漏翻的行会自动补翻
 - **两种嵌入方式**：默认软字幕（播放器里可开关），加 `--burn` 永久烧进画面
 
 ## 依赖
@@ -55,7 +55,8 @@ cp .env.example .env
 ├── <标题>.mp4                  原视频
 ├── <标题>.jpg                  视频封面
 ├── <标题>.info.json            原视频信息（频道、发布日期、播放量、简介、标签）
-├── <标题>.en.srt               英文字幕
+├── <标题>.en.srt / .en-orig.srt  英文字幕（yt-dlp 每次运行会覆盖）
+├── <标题>.en-orig.reseg.srt    按句整理后的英文（自动字幕被整理时）
 ├── <标题>.en.bilingual.srt     双语字幕（可外挂）
 ├── <标题>_bilingual.mp4        软字幕版（默认）
 └── <标题>_burned.mp4           字幕烧进画面的版本（加 --burn 时生成）
@@ -69,6 +70,7 @@ cp .env.example .env
 | `--model` | 模型名。deepseek 默认 `deepseek-flash`，claude 默认 `claude-opus-5-5` |
 | `--context "..."` | 视频背景，帮助大模型翻准人名和梗 |
 | `--out-dir DIR` | 输出根目录 |
+| `--reseg auto\|on\|off` | 自动字幕整理：默认 `auto`（有标点的按句分组，人工字幕不动）；`on` 强制分组；`off` 只裁重叠 |
 | `--burn` | 把字幕烧进画面，另存为 `_burned.mp4`。有 NVIDIA 显卡时自动用显卡编码，否则用 CPU（较慢） |
 | `--post` | 顺带生成 B 站投稿简报，交给 [bilibili-post](../bilibili-post) 写标题、简介、标签 |
 | `--api-key KEY` | 临时指定 key，覆盖 `.env` |
@@ -95,7 +97,11 @@ cp .env.example .env
 ### 只翻译一个 srt 文件
 
 ```bash
-python translate_srt.py input.en.srt --engine deepseek
+python translate_srt.py input.en.srt --engine deepseek            # 默认 --reseg auto
+python translate_srt.py input.en.srt --engine deepseek --reseg off
+
+# 只检查字幕（重叠、空条、跨句、超长；双语文件还查漏翻）
+python autocaps.py input.en.bilingual.srt --check
 ```
 
 ### 剪掉片段（不重新编码）
@@ -106,10 +112,17 @@ python cut.py "<标题>_bilingual.mp4" --remove "0:20-1:00, 10:00-12:30"
 
 生成 `_cut.mp4`，画质和码率与原视频一致，几秒钟完成；同目录的双语字幕会平移成 `.en.bilingual.cut.srt`。不重编码时切点只能落在关键帧上，所以每段删除后会多删 1–5 秒，实际保留的时间段会打印出来。比剪映导出省空间得多（剪映会用很高的码率重新编码整个视频）。
 
+### 测试
+
+```bash
+python -m unittest discover tests
+```
+
 ## 注意
 
 - 视频需要有英文字幕（人工或自动生成都可以）
-- 同一个视频重跑时（比如先生成软字幕版、再加 `--burn`），已有的 `.bilingual.srt` 会直接复用，不会重复翻译；想重新翻译就先删掉它
+- 同一个视频重跑时（比如先生成软字幕版、再加 `--burn`），已有的 `.en.bilingual.srt` 会直接复用，不会重复翻译，也不会重新分组；想重做就先删掉它
+- 要手改字幕就改 `.en.bilingual.srt`，别改 `.en.srt`：yt-dlp 每次运行都会重新下载英文字幕
 - 下载时先挑最高分辨率，再挑最高码率（`-S res,tbr`），通常拿到的是 VP9，码率约为 yt-dlp 默认选的 AV1 的 3 倍，文件也大约大 3 倍
 - 视频可能是 VP9 或 AV1 编码，Windows 自带播放器可能需要装对应扩展；VLC、PotPlayer 可直接播放
 - 请仅用于个人学习，遵守 YouTube 服务条款和视频版权
