@@ -104,13 +104,15 @@ python translate_srt.py input.en.srt --engine deepseek --reseg off
 python autocaps.py input.en.bilingual.srt --check
 ```
 
-### 剪掉片段（不重新编码）
+### 剪掉片段（智能剪）
 
 ```bash
 python cut.py "<标题>_bilingual.mp4" --remove "0:20-1:00, 10:00-12:30"
 ```
 
-生成 `_cut.mp4`，画质和码率与原视频一致，几秒钟完成；同目录的双语字幕会平移成 `.en.bilingual.cut.srt`。不重编码时切点只能落在关键帧上，所以每段删除后会多删 1–5 秒，实际保留的时间段会打印出来。比剪映导出省空间得多（剪映会用很高的码率重新编码整个视频）。
+生成 `_cut.mp4`，切点就落在你给的时间上。不重编码时切点只能落在关键帧上，所以每个删除段之后只把到下一个关键帧为止的几秒重新编码，其余部分原样复制，画质和码率与原视频一致；音频按帧边界裁切后重编码为 AAC，接缝处音画对齐。同目录的双语字幕会平移成 `.en.bilingual.cut.srt`；输入带软字幕轨（`_bilingual.mp4`）时，平移后的字幕会重新封装进去。
+
+智能剪支持 VP9 和 AV1（YouTube 下载的格式）。H.264 / HEVC 有 B 帧和开放 GOP，自动退回 `--copy-only`：完全不重编码，每个删除段之后会多删 1–5 秒，实际保留的时间段会打印出来。
 
 ### 测试
 

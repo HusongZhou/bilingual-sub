@@ -99,13 +99,15 @@ python translate_srt.py input.en.srt --engine deepseek --reseg off
 python autocaps.py input.en.bilingual.srt --check
 ```
 
-### Cut out segments (no re-encoding)
+### Cut out segments (smart cut)
 
 ```bash
 python cut.py "<title>_bilingual.mp4" --remove "0:20-1:00, 10:00-12:30"
 ```
 
-Writes `_cut.mp4` at the original quality and bitrate in a few seconds, and shifts the bilingual subtitles next to it into `.en.bilingual.cut.srt`. Without re-encoding, a cut can only start on a keyframe, so each removed range takes 1–5 extra seconds with it; the kept ranges are printed.
+Writes `_cut.mp4`, cut exactly at the times you give. A stream copy can only resume on a keyframe, so after each removed range only the few seconds up to the next keyframe are re-encoded; everything else is copied at the original quality and bitrate. Audio is trimmed on frame boundaries and re-encoded as AAC, so sound and picture stay in sync at every join. The bilingual subtitles next to the video are shifted into `.en.bilingual.cut.srt`; if the input has a soft subtitle track (`_bilingual.mp4`), the shifted subtitles are muxed back in.
+
+Smart cut supports VP9 and AV1 (what YouTube serves). H.264 / HEVC (B-frames, open GOPs) fall back to `--copy-only`: nothing is re-encoded and each removed range takes 1–5 extra seconds with it; the kept ranges are printed.
 
 ### Tests
 
