@@ -70,7 +70,7 @@ Output goes to a folder named after the video title, two levels above the script
 | `--context "..."` | What the video is about, so the LLM gets names and references right |
 | `--out-dir DIR` | Output root folder |
 | `--reseg auto\|on\|off` | Auto-caption tidying: `auto` (default) regroups punctuated rolling captions and leaves human subtitles alone; `on` always regroups; `off` only trims overlaps |
-| `--burn` | Burn subtitles into the frame, saved as `_burned.mp4`. Uses the NVIDIA GPU encoder when available, otherwise the CPU (slower) |
+| `--burn` | Burn subtitles into the frame, saved as `_burned.mp4`. Both lines sit on one near-opaque black box (Microsoft YaHei), so they stay readable over on-screen text such as conference lower-thirds; the style is `SUB_STYLE` in the script. Uses the NVIDIA GPU encoder when available, otherwise the CPU (slower) |
 | `--api-key KEY` | Use this key for this run, overriding `.env` |
 
 ### Examples

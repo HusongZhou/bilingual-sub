@@ -148,10 +148,12 @@ if [[ "$BURN" -eq 1 ]]; then
   # ffmpeg's subtitles filter can't take paths with spaces/colons/quotes, so use a plain temp name.
   cd "$VIDEO_DIR"
   cp "$BILINGUAL_SRT" .burn_tmp.srt
-  # Semi-transparent box behind each line, so subtitles stay readable over
-  # on-screen text such as talk lower-thirds. Sizes are in libass's 288-line
-  # space for SRT input, so they scale with the video's resolution.
-  SUB_STYLE="FontName=Microsoft YaHei,FontSize=17,BorderStyle=3,Outline=2,Shadow=0,OutlineColour=&H40000000,BackColour=&H40000000,MarginV=10"
+  # One near-opaque box behind both lines (BorderStyle=4, libass), so subtitles
+  # stay readable over on-screen text such as conference lower-thirds. At
+  # alpha &H40 the ticker still showed through and per-line boxes (style 3)
+  # left gaps; &H18 hides it. Sizes are in libass's 288-line space for SRT
+  # input, so they scale with the video's resolution.
+  SUB_STYLE="FontName=Microsoft YaHei,FontSize=17,BorderStyle=4,Outline=3,Shadow=0,BackColour=&H18000000,MarginV=10"
   ffmpeg -y "${DECODE[@]}" -i "$VIDEO" -vf "subtitles=.burn_tmp.srt:force_style='$SUB_STYLE'" "${CODEC[@]}" -c:a copy "$OUT"
   rm -f .burn_tmp.srt
 else
