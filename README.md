@@ -71,7 +71,7 @@ cp .env.example .env
 | `--context "..."` | 视频背景，帮助大模型翻准人名和梗 |
 | `--out-dir DIR` | 输出根目录 |
 | `--reseg auto\|on\|off` | 自动字幕整理：默认 `auto`（有标点的按句分组，人工字幕不动）；`on` 强制分组；`off` 只裁重叠 |
-| `--burn` | 把字幕烧进画面，另存为 `_burned.mp4`。有 NVIDIA 显卡时自动用显卡编码，否则用 CPU（较慢） |
+| `--burn` | 把字幕烧进画面，另存为 `_burned.mp4`。字幕带半透明黑底（微软雅黑），压在画面文字上也看得清；样式在脚本的 `SUB_STYLE`。有 NVIDIA 显卡时自动用显卡编码，否则用 CPU（较慢） |
 | `--post` | 顺带生成 B 站投稿简报，交给 [bilibili-post](../bilibili-post) 写标题、简介、标签 |
 | `--api-key KEY` | 临时指定 key，覆盖 `.env` |
 
