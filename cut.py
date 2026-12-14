@@ -10,8 +10,8 @@ else is copied untouched. Audio is trimmed to the sample and re-encoded as AAC
 (fast). With --copy-only nothing is re-encoded and each cut snaps forward to the
 next keyframe instead (removes up to one GOP, a few seconds, more than asked).
 
-Subtitle files are shifted to match: by default the bilingual .srt next to the
-video, or any files passed with --srt. Each is written as <name>.cut.srt. If the
+Subtitle files are shifted to match: by default the reviewed bilingual .srt and
+both exported tracks, or any files passed with --srt. Each is written as <name>.cut.srt. If the
 input had a subtitle track (a _bilingual.mp4), the first shifted .srt is muxed
 back in as a soft subtitle track.
 """
@@ -177,8 +177,12 @@ def shift_srt(path, pieces, out_path):
 
 def default_srts(video):
     base = re.sub(r"_(bilingual|burned|edited)$", "", os.path.splitext(video)[0])
-    return [p for p in (base + ".en.bilingual.srt", base + ".en-orig.bilingual.srt")
-            if os.path.isfile(p)][:1]
+    folder, title = os.path.split(base)
+    review = os.path.join(folder, "review", title + ".en.bilingual.srt")
+    candidates = (review, base + ".en.bilingual.srt", base + ".en-orig.bilingual.srt")
+    bilingual = next((p for p in candidates if os.path.isfile(p)), None)
+    uploads = [p for p in (base + ".en.cleaned.srt", base + ".zh-Hans.srt") if os.path.isfile(p)]
+    return ([bilingual] if bilingual else []) + uploads
 
 
 def copy_only(video, pieces, duration, out):
@@ -298,6 +302,8 @@ def main():
     p.add_argument("--no-srt", action="store_true", help="don't shift any subtitle file")
     p.add_argument("--copy-only", action="store_true",
                    help="never re-encode; cuts snap forward to keyframes")
+    p.add_argument("--dry-run", action="store_true",
+                   help="show actual kept ranges after keyframe adjustment without writing any files")
     args = p.parse_args()
 
     video = os.path.abspath(args.video)
@@ -317,7 +323,10 @@ def main():
         print(f"warning: no smart-cut encoder for {vcodec}; falling back to --copy-only")
         copy = True
     if copy:
-        pieces = snap_to_keyframes(pieces, keys, duration)
+        snapped = snap_to_keyframes(pieces, keys, duration)
+        if snapped != pieces:
+            print("warning: kept ranges shifted to keyframes; check for extra removed content")
+        pieces = snapped
     if not pieces:
         sys.exit("That would remove the whole video.")
 
@@ -327,6 +336,8 @@ def main():
     print("Keeping:")
     for s, e in pieces:
         print(f"  {fmt(s)} -> {fmt(e)}")
+    if args.dry_run:
+        return
 
     srts = [] if args.no_srt else (args.srt or default_srts(video))
     shifted = []
