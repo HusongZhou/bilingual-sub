@@ -3,6 +3,10 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cut  # noqa: E402
@@ -35,6 +39,21 @@ class PlanTest(unittest.TestCase):
     def test_copy_only_snaps_forward(self):
         self.assertEqual(cut.snap_to_keyframes([(0.0, 10.0), (13.3, 40.0)], KEYS, 60.0),
                          [(0.0, 10.0), (14.0, 40.0)])
+
+    def test_preview_reports_actual_keyframes_without_touching_outputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            video = Path(folder) / "review sample.mp4"
+            subtitle = video.with_suffix(".en.cleaned.srt")
+            subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello.\n", encoding="utf-8")
+            streams = [{"codec_type": "video", "codec_name": "h264"}]
+            log = StringIO()
+            with patch.object(sys, "argv", ["cut.py", str(video), "--remove", "10-13.3", "--dry-run"]), \
+                 patch("cut.probe", return_value=(60, KEYS, FRAMES, streams)), \
+                 patch("cut.copy_only") as encode, redirect_stdout(log):
+                cut.main()
+            encode.assert_not_called()
+            self.assertIn("0:14.000 -> 1:00.000", log.getvalue())
+            self.assertEqual(list(Path(folder).iterdir()), [subtitle])
 
     def test_frame_count_and_spans(self):
         self.assertEqual(cut.frame_count(FRAMES, 13.3, 14.0), 17)   # frames 13.32 .. 13.96

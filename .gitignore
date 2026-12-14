@@ -1,28 +1,32 @@
-# Python
-__pycache__/
-*.pyc
-.venv/
-venv/
+# Only publish the tool, its documentation, tests and CI configuration.
+*
+!/.gitignore
+!/.gitattributes
+!/.env.example
+!/LICENSE
+!/README.md
+!/README.en.md
+!/SKILL.md
+!/requirements.txt
+!/bilingual_sub.sh
+!/audio_verify.py
+!/autocaps.py
+!/cut.py
+!/fetch_transcript.py
+!/translate_srt.py
+!/reviewers/
+!/reviewers/ad-review.md
+!/reviewers/subtitle-review.md
+!/reviewers/sheets.py
+!/tests/
+!/tests/test_*.py
+!/.github/
+!/.github/workflows/
+!/.github/workflows/ci.yml
 
-# Secrets
+# Keep per-video material and private configuration local.
+.cache/
+bili/
+review/
 .env
-*.key
-
-# Pipeline outputs and temp files (outputs belong in the parent youtube folder)
-*.mp4
-*.mkv
-*.webm
-*.m4a
-*.srt
-*.vtt
-*.part
-*.ytdl
-.burn_tmp.srt
-.last_download.txt
-
-# OS / editor
-Thumbs.db
-desktop.ini
-.DS_Store
-.vscode/
-.idea/
+.output-dir

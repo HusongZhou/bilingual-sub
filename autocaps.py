@@ -10,6 +10,7 @@ overlaps (old unpunctuated ASR, where sentence boundaries can't be trusted).
 Usage:
     python autocaps.py IN.srt [-o OUT.srt] [--reseg auto|on|off] [--max-chars N] [--max-dur S]
     python autocaps.py IN.srt --check            check a file as-is (English or bilingual)
+    python autocaps.py IN.srt --check --bilingual   require the Chinese lines even if most are missing
     python autocaps.py IN.srt -o OUT.srt --check process, then check OUT against IN
     python autocaps.py --pick BASENAME           print "path<TAB>kind" of the best English track
 
@@ -363,7 +364,12 @@ def _out_tokens(cues):
 
 def check(cues, max_chars=84, max_dur=6.5, source=None):
     """Return a list of problems ([] = OK)."""
+    if not cues:
+        return ["no subtitle cues found"]
     probs = []
+    invalid = [i + 1 for i, (a, z, _) in enumerate(cues) if z <= a]
+    if invalid:
+        probs.append(f"{len(invalid)} cues with non-positive duration (e.g. #{invalid[0]})")
     n_ov = _overlaps(cues)
     if n_ov:
         probs.append(f"{n_ov} overlapping cues")
@@ -412,9 +418,9 @@ def check(cues, max_chars=84, max_dur=6.5, source=None):
 
 
 def check_bilingual(blocks):
-    """For a bilingual file: cues whose second line has no Chinese."""
+    """For a bilingual file: cues with no Chinese after the English line."""
     bad = [i + 1 for i, (_, _, lines) in enumerate(blocks)
-           if len(lines) < 2 or not _CJK_RE.search(lines[1])]
+           if len(lines) < 2 or not _CJK_RE.search(" ".join(lines[1:]))]
     return [f"{len(bad)} cues without a Chinese line (e.g. #{bad[0]})"] if bad else []
 
 
@@ -435,11 +441,15 @@ def pick_track(basename):
                   file=sys.stderr)
         human = [k for k in (info.get("subtitles") or {}) if k.lower().startswith("en") and k != "live_chat"]
         if human:
-            found = existing(["en", "en-US", "en-GB"] + [k for k in human if k not in ("en", "en-US", "en-GB")])
+            preferred = ["en", "en-US", "en-GB"]
+            found = existing([k for k in preferred if k in human] + [k for k in human if k not in preferred])
             if found:
                 return found[0], "manual"
         found = existing(["en-orig", "en", "en-US", "en-GB"])
         if found:
+            if not found[0].endswith(".en-orig.srt"):
+                print("warning: no manual or en-orig track available; English may be machine translated",
+                      file=sys.stderr)
             return found[0], "auto"
         raise FileNotFoundError(f"no English .srt next to {basename}")
     found = existing(["en-orig", "en", "en-US", "en-GB"])
@@ -461,12 +471,15 @@ def main(argv=None):
     p.add_argument("input", nargs="?")
     p.add_argument("-o", "--output")
     p.add_argument("--check", action="store_true")
+    p.add_argument("--bilingual", action="store_true", help="check the file as an English/Chinese working copy")
     p.add_argument("--max-chars", type=int, default=84)
     p.add_argument("--max-dur", type=float, default=6.5)
     p.add_argument("--reseg", choices=["auto", "on", "off"], default="auto")
     p.add_argument("--pick", metavar="BASENAME")
     a = p.parse_args(argv)
 
+    if a.bilingual and (not a.check or a.output or a.pick):
+        p.error("--bilingual requires --check on a file without --output or --pick")
     if a.pick:
         try:
             path, kind = pick_track(a.pick)
@@ -484,7 +497,7 @@ def main(argv=None):
     if a.check and not a.output:
         blocks = _parse_blocks(raw)
         bilingual = sum(1 for _, _, ls in blocks if len(ls) >= 2 and _CJK_RE.search(" ".join(ls)))
-        if blocks and bilingual > len(blocks) / 2:
+        if a.bilingual or (blocks and bilingual > len(blocks) / 2):
             cues = [(s, e, ls[0] if ls else "") for s, e, ls in blocks]
             probs = check(cues, a.max_chars, a.max_dur) + check_bilingual(blocks)
             label = "bilingual"

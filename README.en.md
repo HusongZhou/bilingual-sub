@@ -2,7 +2,7 @@
 
 [中文](README.md) | **English**
 
-Give it a YouTube URL: it downloads the video and its English subtitles, translates them into Chinese, and embeds **stacked English/Chinese subtitles** into the video. Built for learning English from videos.
+Give it a YouTube URL to get the original MP4 and separate English and Simplified Chinese SRTs. The reviewed bilingual copy can also be burned into a second MP4.
 
 ## What it looks like
 
@@ -15,16 +15,17 @@ i worked my ass off
 
 ## Features
 
-- **One command, end to end**: download video and thumbnail → translate → embed subtitles
+- **One command, end to end** — download video and thumbnail → translate → verify audio → export two SRTs
 - **LLM translation**: DeepSeek, Claude, or any OpenAI-compatible model (Qwen, Kimi, local Ollama, ...). Lines are sent 40 at a time so the model sees the surrounding dialogue and handles slang, idioms and jokes naturally. Use `--context` to tell the model what the video is about
 - **Machine translation too**: Google (no key), DeepL, Microsoft, Yandex
 - **Handles auto-generated captions**: prefers the original-language ASR track `en-orig` over YouTube's machine-translated `en`. Auto captions roll (cues overlap and sentences are chopped up); punctuated ones are regrouped into sentence cues before translation, unpunctuated older ones just get the overlaps trimmed. Lines the model skips are re-translated automatically
-- **Two ways to embed**: a soft subtitle track by default (toggle it in your player), or `--burn` to render it permanently into the frame
+- **One MP4 and two separate SRTs** by default. Use `--burn` to generate an additional hard-subtitled copy.
+- **Audio check**: local speech recognition compares opening and middle samples with the English captions. A detected mismatch triggers one retry with the original English audio.
 
 ## Requirements
 
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp)
-- [ffmpeg](https://ffmpeg.org/) (Windows: `winget install ffmpeg`)
+- [FFmpeg](https://ffmpeg.org/) with ffprobe and the `whisper` filter. The first URL run caches a 78 MB model. Burning requires the `subtitles` filter.
 - Python 3.9+
 - bash (Git Bash on Windows)
 
@@ -48,7 +49,7 @@ Lookup order: `--api-key` on the command line > environment variables > `.env`.
 ./bilingual_sub.sh "https://www.youtube.com/watch?v=xxxx" --engine deepseek
 ```
 
-Output goes to a folder named after the video title, two levels above the script (change it with `--out-dir`):
+Output goes to a folder named after the video title. To set a local default, put an absolute Bash path on the first line of an untracked `.output-dir` file next to the script. Otherwise the root defaults to two levels above the script. An explicit `--out-dir` takes precedence.
 
 ```
 <out-dir>/<video title>/
@@ -56,8 +57,9 @@ Output goes to a folder named after the video title, two levels above the script
 ├── <title>.jpg                  video thumbnail
 ├── <title>.en.srt / .en-orig.srt  English subtitles (re-downloaded by yt-dlp on every run)
 ├── <title>.en-orig.reseg.srt    English regrouped into sentences (when auto captions were regrouped)
-├── <title>.en.bilingual.srt     bilingual subtitles (usable as an external sub file)
-├── <title>_bilingual.mp4        soft-subtitle version (default)
+├── <title>.zh-Hans.srt         Simplified Chinese subtitles
+├── <title>.en.cleaned.srt      English-only subtitles
+├── review/<title>.en.bilingual.srt  working copy for subtitle review
 └── <title>_burned.mp4           subtitles burned into the frame (with --burn)
 ```
 
@@ -85,8 +87,8 @@ Output goes to a folder named after the video title, two levels above the script
 # Another OpenAI-compatible API (set OPENAI_BASE_URL / OPENAI_MODEL in .env)
 ./bilingual_sub.sh "URL" --engine openai
 
-# Burn subtitles into the frame
-./bilingual_sub.sh "URL" --engine deepseek --burn
+# Re-export the reviewed subtitles locally, optionally with --burn
+./bilingual_sub.sh --resume "<title>.mp4" --burn
 ```
 
 ### Translate a single .srt file
@@ -96,18 +98,23 @@ python translate_srt.py input.en.srt --engine deepseek            # --reseg auto
 python translate_srt.py input.en.srt --engine deepseek --reseg off
 
 # Check a subtitle file only (overlaps, empty cues, cross-sentence cues, length; missing Chinese for bilingual files)
-python autocaps.py input.en.bilingual.srt --check
+python autocaps.py input.en.bilingual.srt --check --bilingual
 ```
 
 ### Cut out segments (smart cut)
 
 ```bash
-python cut.py "<title>_bilingual.mp4" --remove "0:20-1:00, 10:00-12:30"
+python cut.py "<title>.mp4" --remove "0:20-1:00, 10:00-12:30" --dry-run
+# Check the actual kept ranges before cutting
+python cut.py "<title>.mp4" --remove "0:20-1:00, 10:00-12:30"
+./bilingual_sub.sh --resume "<title>_cut.mp4" --cut --post
 ```
 
 Writes `_cut.mp4`, cut exactly at the times you give. A stream copy can only resume on a keyframe, so after each removed range only the few seconds up to the next keyframe are re-encoded; everything else is copied at the original quality and bitrate. Audio is trimmed on frame boundaries and re-encoded as AAC, so sound and picture stay in sync at every join. The bilingual subtitles next to the video are shifted into `.en.bilingual.cut.srt`; if the input has a soft subtitle track (`_bilingual.mp4`), the shifted subtitles are muxed back in.
 
-Smart cut supports VP9 and AV1 (what YouTube serves). H.264 / HEVC (B-frames, open GOPs) fall back to `--copy-only`: nothing is re-encoded and each removed range takes 1–5 extra seconds with it; the kept ranges are printed.
+Smart cut supports VP9 and AV1. H.264 and HEVC fall back to `--copy-only`, which can discard extra footage up to the next keyframe. Preview the kept ranges with `--dry-run` without writing any files.
+
+`--resume` verifies audio and exports the reviewed copy locally without downloading media or translating again. It stops if the model or matching subtitles are missing or the audio check fails. Add `--cut` to pair the edited video with `.en.bilingual.cut.srt` and export `.zh-Hans.cut.srt` and `.en.cleaned.cut.srt`. Optional `--burn` creates `_cut_burned.mp4`. Optional `--post` refreshes the Bilibili brief on the same timeline.
 
 ### Tests
 
@@ -118,9 +125,10 @@ python -m unittest discover tests
 ## Notes
 
 - The video needs English subtitles (manual or auto-generated)
-- Re-running on the same video (e.g. soft version first, then `--burn`) reuses the existing `.en.bilingual.srt` instead of translating (or regrouping) again; delete it to redo
+- A failed subtitle track (e.g. HTTP 429 rate limiting) no longer aborts the run: the other tracks and the video still download. If no English track came through at all, the script falls back to youtube-transcript-api (`uv tool install youtube-transcript-api`) and the `Subs:` line says `via youtube-transcript-api`. `--test-subs-fallback` skips yt-dlp's subtitles on purpose to exercise that path
+- Re-running reuses the bilingual working copy. To translate again without losing manual changes, save to another path with `translate_srt.py -o`
 - To fix subtitles by hand, edit `.en.bilingual.srt`, not `.en.srt`: yt-dlp re-downloads the English subtitles on every run
-- Downloads pick the highest resolution, then the highest bitrate (`-S res,tbr`). That's usually VP9 at about 3× the bitrate (and file size) of the AV1 stream yt-dlp picks by default
+- Downloads prefer tracks marked as original, then sort by language, resolution and bitrate (`-S lang,res,tbr`)
 - Videos may be VP9 or AV1; the built-in Windows player may need the matching extension, while VLC and PotPlayer play them directly
 - For personal study only. Respect YouTube's Terms of Service and the video's copyright
 
